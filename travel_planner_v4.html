@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#1a365d">
+<title>센다이 여행 플래너</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;background:linear-gradient(180deg,#f0f4f8,#e6eef5);color:#2d3748;min-height:100vh;padding-bottom:80px}
+.container{max-width:600px;margin:0 auto;padding:12px}
+
+/* Header */
+.header{background:linear-gradient(135deg,#1a365d,#2b6cb0);color:white;border-radius:16px;padding:18px;margin-bottom:12px;position:sticky;top:8px;z-index:500;box-shadow:0 4px 12px rgba(26,54,93,.25)}
+.header h1{font-size:17px;font-weight:900;margin-bottom:2px}
+.header .sub{font-size:11px;opacity:.85;margin-bottom:10px}
+.prog-wrap{background:rgba(255,255,255,.2);border-radius:100px;height:7px;overflow:hidden}
+.prog-bar{background:linear-gradient(90deg,#48bb78,#38a169);height:100%;width:0%;transition:width .4s}
+.prog-text{font-size:11px;margin-top:5px;opacity:.9;display:flex;justify-content:space-between}
+
+/* GPS bar */
+.gps-bar{background:white;border-radius:12px;padding:10px 14px;margin-bottom:10px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.gps-top{display:flex;justify-content:space-between;align-items:center}
+.gps-status{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.gps-dot{width:8px;height:8px;border-radius:50%;background:#a0aec0;flex-shrink:0}
+.gps-dot.on{background:#48bb78;box-shadow:0 0 0 4px rgba(72,187,120,.2);animation:pulse 2s infinite}
+.gps-dot.err{background:#e53e3e}
+.gps-dot.manual{background:#805ad5}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.gps-btns{display:flex;gap:6px}
+.gbtn{border:none;padding:6px 12px;border-radius:20px;font-size:11px;font-weight:600;cursor:pointer;color:white}
+.gbtn.blue{background:#2b6cb0}.gbtn.purple{background:#805ad5}.gbtn.red{background:#e53e3e}
+
+/* Manual input */
+.manual-box{margin-top:10px;display:none;background:#f7fafc;border-radius:8px;padding:10px}
+.manual-box.show{display:block}
+.manual-box p{font-size:11px;color:#4a5568;margin-bottom:8px}
+.manual-row{display:flex;gap:6px}
+.manual-row input{flex:1;padding:8px;border:1px solid #e2e8f0;border-radius:7px;font-size:12px}
+.manual-row button{background:#805ad5;color:white;border:none;padding:8px 14px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer}
+.presets{display:flex;gap:4px;flex-wrap:wrap;margin-top:6px}
+.preset{background:white;border:1px solid #e2e8f0;color:#4a5568;padding:4px 10px;border-radius:20px;font-size:11px;cursor:pointer}
+
+/* Section */
+.section{background:white;border-radius:14px;margin-bottom:10px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.sec-hd{padding:11px 16px;color:white;font-size:13px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.sec-hd.c0{background:#1a365d}.sec-hd.c1{background:#2b6cb0}.sec-hd.c2{background:#2b6cb0}
+.sec-hd.c3{background:#38a169}.sec-hd.c4{background:#ed8936}.sec-hd.c5{background:#805ad5}
+.sec-hd.c6{background:#805ad5}.sec-hd.c7{background:#ed8936}.sec-hd.c8{background:#38a169}
+.sec-time{font-size:11px;opacity:.85}
+
+/* Item */
+.item{padding:13px 16px;border-bottom:1px solid #edf2f7;display:flex;gap:11px;transition:background .2s}
+.item:last-child{border-bottom:none}
+.item.done{background:#f7fafc;opacity:.6}
+.item.done .ititle{text-decoration:line-through;color:#a0aec0}
+.item.current{background:linear-gradient(90deg,#fef3c7,white);border-left:4px solid #ed8936}
+.check{flex-shrink:0;width:28px;height:28px;border-radius:50%;border:2px solid #cbd5e0;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:all .2s;user-select:none;margin-top:2px}
+.check.on{background:#38a169;border-color:#38a169}
+.check.on::after{content:'✓';color:white;font-weight:bold;font-size:16px}
+.ibody{flex:1;min-width:0}
+.itime{font-size:12px;font-weight:700;color:#ed8936;margin-bottom:2px}
+.ititle{font-size:14px;font-weight:600;color:#1a365d;margin-bottom:4px}
+.idetail{font-size:12px;color:#4a5568;line-height:1.6;white-space:pre-line}
+.imeta{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:5px}
+.dbadge{display:inline-block;padding:2px 8px;border-radius:10px;background:#edf2f7;color:#4a5568;font-size:10px;font-weight:600}
+.dbadge.near{background:#fef3c7;color:#92400e}
+.dbadge.here{background:#c6f6d5;color:#22543d}
+
+/* ★ 네비 패널 (이동 스텝 바로 위에 인라인으로 삽입) */
+.navi-wrap{overflow:hidden;max-height:0;transition:max-height .4s ease;margin:0 0 0 0}
+.navi-wrap.open{max-height:420px}
+.navi-card{background:white;border-radius:14px;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,.12);margin-bottom:10px}
+.navi-hd{padding:10px 14px;display:flex;justify-content:space-between;align-items:center;color:white}
+.navi-hd.walk{background:linear-gradient(90deg,#38a169,#2f855a)}
+.navi-hd.train{background:linear-gradient(90deg,#2b6cb0,#1a365d)}
+.navi-ht{font-size:13px;font-weight:700}
+.navi-dist{font-size:12px;font-weight:600;opacity:.95}
+.navi-map{width:100%;height:200px}
+.navi-ft{background:#1a365d;color:white;padding:8px 14px;display:flex;justify-content:space-between;align-items:center}
+.navi-dest{font-size:12px;font-weight:600}
+.navi-close{background:rgba(255,255,255,.2);border:none;color:white;padding:4px 10px;border-radius:20px;font-size:11px;cursor:pointer}
+
+/* Toast */
+.toast{position:fixed;top:80px;left:50%;transform:translateX(-50%) translateY(-10px);background:#1a365d;color:white;padding:12px 20px;border-radius:100px;font-size:13px;font-weight:600;box-shadow:0 4px 16px rgba(0,0,0,.2);z-index:1000;opacity:0;transition:all .3s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Settings */
+.form-card{background:white;border-radius:14px;padding:16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(0,0,0,.06)}
+.form-card h2{font-size:14px;color:#1a365d;margin-bottom:12px}
+.srow{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #edf2f7}
+.srow:last-child{border-bottom:none}
+.srow label{font-size:12px;color:#4a5568}
+.srow input[type=number]{width:75px;padding:6px;border:1px solid #e2e8f0;border-radius:6px;font-size:12px;text-align:right}
+.srow input[type=checkbox]{width:18px;height:18px}
+.reset-btn{position:fixed;bottom:20px;right:20px;background:#e53e3e;color:white;border:none;padding:10px 16px;border-radius:100px;font-size:12px;font-weight:600;box-shadow:0 4px 12px rgba(229,62,62,.4);z-index:600;cursor:pointer}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<div class="container">
+
+<div class="header">
+  <h1>🇯🇵 센다이 여행 플래너</h1>
+  <div class="sub">5/22 (금) · 1일차 · 공항 도착 → 자유 시간</div>
+  <div class="prog-wrap"><div class="prog-bar" id="progBar"></div></div>
+  <div class="prog-text"><span id="progTxt">0 / 0 완료</span><span id="progPct">0%</span></div>
+</div>
+
+<div style="display:flex;gap:6px;margin-bottom:12px">
+  <button class="tab" data-tab="plan" style="flex:1;padding:10px;background:#1a365d;color:white;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer">📋 일정</button>
+  <button class="tab" data-tab="settings" style="flex:1;padding:10px;background:white;color:#4a5568;border:none;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.05)">⚙️ 설정</button>
+</div>
+
+<div id="tab-plan">
+  <!-- GPS 바 -->
+  <div class="gps-bar">
+    <div class="gps-top">
+      <div class="gps-status"><span class="gps-dot" id="gpsDot"></span><span id="gpsLbl">위치 꺼짐</span></div>
+      <div class="gps-btns">
+        <button class="gbtn purple" onclick="toggleManual()">📍 수동</button>
+        <button class="gbtn blue" id="gpsBtn" onclick="toggleGPS()">GPS</button>
+      </div>
+    </div>
+    <div class="manual-box" id="manBox">
+      <p>장소명 또는 좌표(위도,경도) 입력</p>
+      <div class="manual-row">
+        <input type="text" id="manQ" placeholder="예: 센다이역 / 38.2607,140.8826">
+        <button onclick="applyManual()">확인</button>
+      </div>
+      <div class="presets">
+        <button class="preset" onclick="setPreset(38.1382,140.9172,'센다이공항')">공항</button>
+        <button class="preset" onclick="setPreset(38.2607,140.8826,'센다이역')">센다이역</button>
+        <button class="preset" onclick="setPreset(38.2680,140.8700,'숙소')">숙소</button>
+        <button class="preset" onclick="setPreset(38.2628,140.8843,'아사이치')">아사이치</button>
+        <button class="preset" onclick="setPreset(38.2609,140.8819,'AER')">AER</button>
+        <button class="preset" onclick="setPreset(38.2630,140.8730,'이치반쵸')">이치반쵸</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 일정 리스트 (네비 패널이 이동 스텝 위에 인라인으로 삽입됨) -->
+  <div id="planList"></div>
+</div>
+
+<div id="tab-settings" class="hidden">
+  <div class="form-card">
+    <h2>자동 체크 설정</h2>
+    <div class="srow"><label>도착 판정 반경 (m)</label><input type="number" id="sRadius" min="20" max="500" step="10" value="80"></div>
+    <div class="srow"><label>근접 시 자동 체크</label><input type="checkbox" id="sAuto" checked></div>
+    <div class="srow"><label>체크 후 다음 항목 스크롤</label><input type="checkbox" id="sScroll" checked></div>
+  </div>
+  <div class="form-card">
+    <h2>초기화</h2>
+    <button onclick="resetAll()" style="width:100%;padding:11px;background:#e53e3e;color:white;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer">모든 체크 초기화</button>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<button class="reset-btn" onclick="resetAll()">↻ 초기화</button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// =============================================
+// 데이터: 센다이 1일차
+// move: null=일반, 'walk'=도보이동, 'train'=전철이동
+// 이동 스텝: move 있으면 체크 시 지도 열림
+// =============================================
+const SECTIONS = [
+  { title:'1. ✈️ 공항 입국 & 짐 찾기', ci:0, time:'11:45~12:30', items:[
+    { id:1, time:'11:45', title:'비행기 도착 (SDJ)', detail:'아시아나 OZ152편\n입국심사장까지 도보 5분', lat:38.1382, lon:140.9172 },
+    { id:2, time:'12:00~12:15', title:'입국심사', detail:'외국인 줄 · 여권 + Visit Japan Web QR\n💡 Visit Japan Web 미리 등록 필수!', lat:38.1382, lon:140.9172 },
+    { id:3, time:'12:15~12:30', title:'짐 찾기 & 세관 통과', detail:'캐리어 픽업 → 녹색 줄로 세관 통과', lat:38.1382, lon:140.9172 }
+  ]},
+  { title:'2. 🚶 공항 → 공항역', ci:1, time:'12:30~12:40', items:[
+    { id:4, time:'12:30~12:33', title:'도착 로비 → 에스컬레이터', detail:'1층 정면 에스컬레이터로 2층 이동', lat:38.1393, lon:140.9173 },
+    { id:5, time:'12:33~12:40', title:'2층 → 센다이공항역', detail:'안내판 "仙台空港駅 / Train" 따라 직진\n실내 통로, 비 와도 OK',
+      lat:38.1393, lon:140.9173, move:'walk', moveTo:{lat:38.1397,lon:140.9175,name:'센다이공항역'} }
+  ]},
+  { title:'3. 🚆 공항선 → 센다이역', ci:2, time:'12:45~13:15', items:[
+    { id:6, time:'12:45~12:50', title:'SAT 공항선 승차', detail:'IC카드 or 편도 640엔 · 환승 없이 직행',
+      lat:38.1397, lon:140.9175, move:'train', moveTo:{lat:38.2607,lon:140.8826,name:'센다이역'} },
+    { id:7, time:'13:05~13:15', title:'센다이역 도착', detail:'약 25분 소요 · 중앙 출구로', lat:38.2607, lon:140.8826 }
+  ]},
+  { title:'4. 🏨 숙소 체크인', ci:3, time:'13:15~13:45', items:[
+    { id:8, time:'13:15~13:30', title:'센다이역 → 숙소 도보', detail:'広瀬通駅 방향 · 도보 약 10분',
+      lat:38.2607, lon:140.8826, move:'walk', moveTo:{lat:38.2680,lon:140.8700,name:'숙소'} },
+    { id:9, time:'13:30~13:45', title:'체크인 or 짐 맡기기', detail:'15시 이전이면 짐만 맡기기', lat:38.2680, lon:140.8700 }
+  ]},
+  { title:'5. 🍱 장어덮밥 점심', ci:4, time:'13:45~15:00', items:[
+    { id:10, time:'13:45~14:00', title:'숙소 → 장어 식당 이동', detail:'옵션 A: うなぎの心 仙台店 ⭐4.4\n옵션 B: 鰻・ひつまぶし 瓢箪 ⭐3.9',
+      lat:38.2680, lon:140.8700, move:'walk', moveTo:{lat:38.2660,lon:140.8720,name:'장어 식당'} },
+    { id:11, time:'14:00~15:00', title:'🍱 장어덮밥 점심', detail:'라스트오더 14:00 ⚠️ 칼같이 지킴\n우나주 3,000~5,000엔', lat:38.2660, lon:140.8720 }
+  ]},
+  { title:'6. 🐟 센다이 아사이치', ci:5, time:'15:00~15:40', items:[
+    { id:12, time:'15:00~15:15', title:'식당 → 아사이치 이동', detail:'지하철 남북선 or 도보 15분',
+      lat:38.2660, lon:140.8720, move:'walk', moveTo:{lat:38.2628,lon:140.8843,name:'센다이 아사이치'} },
+    { id:13, time:'15:15~15:40', title:'"센다이의 부엌" 아사이치', detail:'70년 된 재래시장, 100m 골목\n캐롯 멜론빵 200엔 꼭!\n17시까지만 운영', lat:38.2628, lon:140.8843 }
+  ]},
+  { title:'7. 🏙 AER 전망대 (무료)', ci:6, time:'15:50~16:30', items:[
+    { id:14, time:'15:40~15:50', title:'아사이치 → AER 도보', detail:'센다이역 서쪽 옆 31층 빌딩\n오피스 입구로 ⚠️',
+      lat:38.2628, lon:140.8843, move:'walk', moveTo:{lat:38.2609,lon:140.8819,name:'AER 센다이'} },
+    { id:15, time:'15:50~16:30', title:'31층 무료 전망대', detail:'"展望テラス 31F" 엘리베이터\n시내 + 태평양 조망', lat:38.2609, lon:140.8819 }
+  ]},
+  { title:'8. 🛍 一番町 아케이드', ci:7, time:'16:30~17:50', items:[
+    { id:16, time:'16:30~16:35', title:'AER → 크리스로드 도보', detail:'AER 나와서 오른쪽 5분',
+      lat:38.2609, lon:140.8819, move:'walk', moveTo:{lat:38.2630,lon:140.8730,name:'크리스로드'} },
+    { id:17, time:'16:35~17:00', title:'크리스로드 쇼핑', detail:'다이소, 돈키호테, 약국\n메구리즘, 카베진, 동전파스', lat:38.2630, lon:140.8730 },
+    { id:18, time:'17:00~17:30', title:'선몰 一番町', detail:'유니클로, GU, MUJI', lat:38.2622, lon:140.8738 },
+    { id:19, time:'17:30~17:50', title:'一番町四丁目', detail:'PARCO, Loft\n스타벅스에서 마무리 ☕', lat:38.2615, lon:140.8745 }
+  ]},
+  { title:'9. 🏠 숙소 복귀', ci:8, time:'17:50~', items:[
+    { id:20, time:'17:50~18:00', title:'一番町 → 숙소 이동', detail:'도보 10분 or 広瀬通駅 남북선 1정거장',
+      lat:38.2615, lon:140.8745, move:'walk', moveTo:{lat:38.2680,lon:140.8700,name:'숙소'} },
+    { id:21, time:'18:00~', title:'편의점 야식 + 휴식', detail:'츄하이, 야키소바, 푸딩\n일본 편의점 디저트 천국! 🍮', lat:38.2680, lon:140.8700 }
+  ]}
+];
+
+// 플랫 아이템
+let flatItems = [];
+SECTIONS.forEach(sec => sec.items.forEach(it => flatItems.push({...it, done:false})));
+
+const SK = 'sendai-v4', SS = 'sendai-v4-s';
+let settings = {radius:80, auto:true, scroll:true};
+let lastPos = null, watchId = null, manOpen = false;
+// naviMaps: {flatIdx: leaflet map instance}
+let naviMaps = {};
+
+// === 저장/로드 ===
+function loadState(){
+  try{ const s=JSON.parse(localStorage.getItem(SK)||'[]'); if(s.length===flatItems.length) s.forEach((d,i)=>flatItems[i].done=d); }catch{}
+  try{ const s=JSON.parse(localStorage.getItem(SS)); if(s) settings={...settings,...s}; }catch{}
+}
+function saveState(){ localStorage.setItem(SK, JSON.stringify(flatItems.map(it=>it.done))); }
+function saveSett(){ localStorage.setItem(SS, JSON.stringify(settings)); }
+
+// === 거리 (m) ===
+function dist(a,b,c,d){ const R=6371000,r=x=>x*Math.PI/180,dL=r(c-a),dO=r(d-b),s=Math.sin(dL/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dO/2)**2; return 2*R*Math.asin(Math.sqrt(s)); }
+
+// === GPS ===
+function toggleGPS(){ watchId!=null ? stopGPS() : startGPS(); }
+function startGPS(){
+  if(!navigator.geolocation){ setGPS('err','GPS 미지원'); return; }
+  setGPS('','위치 확인 중...');
+  document.getElementById('gpsBtn').textContent='중지'; document.getElementById('gpsBtn').className='gbtn red';
+  watchId = navigator.geolocation.watchPosition(
+    p=>{ const{latitude:lat,longitude:lon,accuracy:acc}=p.coords; lastPos={lat,lon}; setGPS('on',`추적 중 (±${Math.round(acc)}m)`); onPosUpdate(); },
+    e=>{ setGPS('err','오류: '+(e.code===1?'위치 권한 거부':e.message)); document.getElementById('gpsBtn').textContent='GPS'; document.getElementById('gpsBtn').className='gbtn blue'; watchId=null; },
+    {enableHighAccuracy:true,maximumAge:5000,timeout:15000}
+  );
+}
+function stopGPS(){
+  navigator.geolocation.clearWatch(watchId); watchId=null;
+  setGPS('','위치 꺼짐'); document.getElementById('gpsBtn').textContent='GPS'; document.getElementById('gpsBtn').className='gbtn blue';
+  lastPos=null; render();
+}
+function setGPS(cls,lbl){ const d=document.getElementById('gpsDot'); d.className='gps-dot'; if(cls) d.classList.add(cls); document.getElementById('gpsLbl').textContent=lbl; }
+
+// 수동 위치
+function toggleManual(){ manOpen=!manOpen; document.getElementById('manBox').classList.toggle('show',manOpen); }
+function setPreset(lat,lon,name){ lastPos={lat,lon}; setGPS('manual',`📍 ${name}`); manOpen=false; document.getElementById('manBox').classList.remove('show'); onPosUpdate(); }
+async function applyManual(){
+  const q=document.getElementById('manQ').value.trim(); if(!q) return;
+  const m=q.match(/^(-?\d+\.?\d*)[,\s]+(-?\d+\.?\d*)$/);
+  if(m){ setPreset(parseFloat(m[1]),parseFloat(m[2]),'수동 좌표'); return; }
+  showToast('🔍 검색 중...');
+  try{
+    const r=await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`,{headers:{'Accept-Language':'ko'}});
+    const d=await r.json();
+    if(d&&d.length>0) setPreset(parseFloat(d[0].lat),parseFloat(d[0].lon),q);
+    else showToast('⚠️ 위치를 찾지 못했습니다');
+  }catch{ showToast('⚠️ 검색 오류'); }
+}
+
+function onPosUpdate(){
+  checkProximity();
+  updateAllNaviMaps();
+  render();
+}
+
+// === 근접 자동 체크 ===
+function checkProximity(){
+  if(!lastPos||!settings.auto) return;
+  const idx=flatItems.findIndex(it=>!it.done);
+  if(idx===-1) return;
+  const it=flatItems[idx];
+  const d=dist(lastPos.lat,lastPos.lon,it.lat,it.lon);
+  if(d<=settings.radius){
+    flatItems[idx].done=true; saveState();
+    showToast(`✅ "${it.title}" 도착!`);
+    if(navigator.vibrate) navigator.vibrate([50,50,50]);
+    // 이 항목에 붙은 네비맵 닫기
+    closeNaviMap(idx);
+    render();
+    if(settings.scroll){ setTimeout(()=>{ const n=flatItems.findIndex(it=>!it.done); const el=document.getElementById('item-'+n); if(el) el.scrollIntoView({behavior:'smooth',block:'center'}); },600); }
+  }
+}
+
+// =====================
+// 네비 맵 관리
+// 각 이동 스텝에 독립 leaflet 인스턴스
+// =====================
+function openNaviMap(idx){
+  const mapId='nmap-'+idx;
+  const el=document.getElementById(mapId);
+  if(!el) return;
+  if(naviMaps[idx]) { updateNaviMapPos(idx); return; }
+
+  const it=flatItems[idx];
+  const m=L.map(mapId,{zoomControl:false,attributionControl:false}).setView([it.moveTo.lat,it.moveTo.lon],15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(m);
+  naviMaps[idx]={map:m, routeLine:null, userMarker:null, destMarker:null};
+
+  // 목적지 마커
+  const destIco=L.divIcon({html:`<div style="background:#e53e3e;border-radius:50%;width:26px;height:26px;border:2px solid white;box-shadow:0 2px 6px rgba(0,0,0,.3);display:flex;align-items:center;justify-content:center;font-size:14px">📍</div>`,className:'',iconSize:[26,26],iconAnchor:[13,13]});
+  naviMaps[idx].destMarker=L.marker([it.moveTo.lat,it.moveTo.lon],{icon:destIco}).addTo(m);
+  naviMaps[idx].destMarker.bindPopup(`<b>${it.moveTo.name}</b>`);
+
+  updateNaviMapPos(idx);
+  setTimeout(()=>m.invalidateSize(),150);
+}
+
+function updateNaviMapPos(idx){
+  const nm=naviMaps[idx]; if(!nm) return;
+  const it=flatItems[idx];
+  const isWalk=it.move==='walk';
+  const color=isWalk?'#38a169':'#2b6cb0';
+
+  if(lastPos){
+    // 경로 라인
+    if(nm.routeLine) nm.map.removeLayer(nm.routeLine);
+    nm.routeLine=L.polyline([[lastPos.lat,lastPos.lon],[it.moveTo.lat,it.moveTo.lon]],{color,weight:4,opacity:.85,dashArray:isWalk?null:'9 5'}).addTo(nm.map);
+    // 현재위치 마커
+    if(nm.userMarker) nm.map.removeLayer(nm.userMarker);
+    const uIco=L.divIcon({html:'<div style="background:#2b6cb0;border-radius:50%;width:16px;height:16px;border:3px solid white;box-shadow:0 0 0 4px rgba(43,108,176,.3)"></div>',className:'',iconSize:[16,16],iconAnchor:[8,8]});
+    nm.userMarker=L.marker([lastPos.lat,lastPos.lon],{icon:uIco}).addTo(nm.map);
+    nm.map.fitBounds([[lastPos.lat,lastPos.lon],[it.moveTo.lat,it.moveTo.lon]],{padding:[30,30]});
+    // 거리 업데이트
+    const d=dist(lastPos.lat,lastPos.lon,it.moveTo.lat,it.moveTo.lon);
+    const dl=d<1000?`${Math.round(d)}m 남음`:`${(d/1000).toFixed(1)}km 남음`;
+    const el=document.getElementById('ndist-'+idx); if(el) el.textContent=dl;
+  } else {
+    nm.map.setView([it.moveTo.lat,it.moveTo.lon],15);
+    const el=document.getElementById('ndist-'+idx); if(el) el.textContent='위치 미수신';
+  }
+}
+
+function updateAllNaviMaps(){ Object.keys(naviMaps).forEach(idx=>updateNaviMapPos(parseInt(idx))); }
+
+function closeNaviMap(idx){
+  if(naviMaps[idx]){ naviMaps[idx].map.remove(); delete naviMaps[idx]; }
+  const wrap=document.getElementById('nwrap-'+idx); if(wrap){ wrap.classList.remove('open'); setTimeout(()=>wrap.remove(),400); }
+}
+
+// =====================
+// 렌더링
+// 핵심 로직: 이전 스텝이 done이고 현재 스텝이 move 항목이면
+// 그 아이템 바로 위에 네비 패널 삽입
+// =====================
+function render(){
+  const list=document.getElementById('planList');
+  const firstUndone=flatItems.findIndex(it=>!it.done);
+  let html='', flatIdx=0;
+
+  SECTIONS.forEach(sec=>{
+    html+=`<div class="section"><div class="sec-hd c${sec.ci}"><span>${sec.title}</span><span class="sec-time">${sec.time}</span></div>`;
+    sec.items.forEach(srcIt=>{
+      const it=flatItems[flatIdx];
+      const fi=flatIdx;
+      const isCurrent=fi===firstUndone;
+
+      // ★ 이동 스텝이고, 이전 항목이 done이면 → 네비 패널 삽입
+      const prevDone = fi===0 || flatItems[fi-1].done;
+      if(it.move && it.moveTo && prevDone && !it.done){
+        const isWalk=it.move==='walk';
+        const hdrCls=isWalk?'walk':'train';
+        const modeLabel=isWalk?'🚶 도보 이동':'🚆 전철 이동';
+        html+=`
+        <div class="navi-wrap open" id="nwrap-${fi}">
+          <div class="navi-card">
+            <div class="navi-hd ${hdrCls}">
+              <span class="navi-ht">${modeLabel} → ${it.moveTo.name}</span>
+              <span class="navi-dist" id="ndist-${fi}">위치 미수신</span>
+            </div>
+            <div class="navi-map" id="nmap-${fi}"></div>
+            <div class="navi-ft">
+              <span class="navi-dest">목적지: ${it.moveTo.name}</span>
+              <button class="navi-close" onclick="closeNaviMap(${fi})">닫기</button>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      // 거리 뱃지
+      let badge='';
+      if(lastPos && !it.done){
+        const d=dist(lastPos.lat,lastPos.lon,it.lat,it.lon);
+        const cls=d<=settings.radius?'here':d<=settings.radius*3?'near':'';
+        badge=`<span class="dbadge ${cls}">${d<1000?Math.round(d)+'m':(d/1000).toFixed(1)+'km'}</span>`;
+      }
+
+      html+=`
+      <div class="item ${it.done?'done':''} ${isCurrent?'current':''}" id="item-${fi}">
+        <div class="check ${it.done?'on':''}" onclick="toggle(${fi})"></div>
+        <div class="ibody">
+          <div class="itime">${it.time}</div>
+          <div class="ititle">${esc(it.title)}</div>
+          <div class="idetail">${esc(it.detail)}</div>
+          <div class="imeta">${badge}</div>
+        </div>
+      </div>`;
+      flatIdx++;
+    });
+    html+='</div>';
+  });
+
+  list.innerHTML=html;
+  updateProg();
+
+  // 네비맵 초기화 (DOM 생성 후)
+  setTimeout(()=>{
+    flatItems.forEach((it,fi)=>{
+      const prevDone=fi===0||flatItems[fi-1].done;
+      if(it.move && it.moveTo && prevDone && !it.done){
+        openNaviMap(fi);
+      }
+    });
+  }, 50);
+}
+
+function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function updateProg(){
+  const t=flatItems.length, d=flatItems.filter(it=>it.done).length, p=t?Math.round(d/t*100):0;
+  document.getElementById('progBar').style.width=p+'%';
+  document.getElementById('progTxt').textContent=`${d} / ${t} 완료`;
+  document.getElementById('progPct').textContent=p+'%';
+}
+
+function toggle(fi){
+  flatItems[fi].done=!flatItems[fi].done;
+  saveState();
+  // 체크 해제하면 그 위 네비맵도 없애기
+  if(!flatItems[fi].done && naviMaps[fi]){ naviMaps[fi].map.remove(); delete naviMaps[fi]; }
+  render();
+  if(navigator.vibrate) navigator.vibrate(20);
+}
+
+function resetAll(){
+  if(!confirm('모든 체크를 초기화할까요?')) return;
+  Object.keys(naviMaps).forEach(idx=>{ naviMaps[idx].map.remove(); delete naviMaps[idx]; });
+  flatItems.forEach(it=>it.done=false);
+  saveState(); render();
+}
+
+function showToast(msg){
+  const t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show');
+  setTimeout(()=>t.classList.remove('show'),2500);
+}
+
+// 탭
+document.querySelectorAll('[data-tab]').forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    const name=btn.dataset.tab;
+    document.querySelectorAll('[data-tab]').forEach(b=>{ b.style.background=b.dataset.tab===name?'#1a365d':'white'; b.style.color=b.dataset.tab===name?'white':'#4a5568'; });
+    document.getElementById('tab-plan').classList.toggle('hidden',name!=='plan');
+    document.getElementById('tab-settings').classList.toggle('hidden',name!=='settings');
+  });
+});
+
+// 설정 바인딩
+function bindSettings(){
+  const r=document.getElementById('sRadius'), a=document.getElementById('sAuto'), s=document.getElementById('sScroll');
+  r.value=settings.radius; a.checked=settings.auto; s.checked=settings.scroll;
+  r.addEventListener('change',()=>{ settings.radius=Math.max(20,parseInt(r.value)||80); saveSett(); });
+  a.addEventListener('change',()=>{ settings.auto=a.checked; saveSett(); });
+  s.addEventListener('change',()=>{ settings.scroll=s.checked; saveSett(); });
+}
+
+// 초기화
+loadState();
+bindSettings();
+render();
+</script>
+</body>
+</html>
